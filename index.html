@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LDROBOT D300 / LD19 智慧物件接近偵測雷達系統</title>
+  <link rel="stylesheet" href="style.css?v=7" />
+</head>
+<body class="state-safe">
+  <!-- 危險全頁紅色警報頂部橫幅 -->
+  <div id="dangerBanner" class="danger-banner hidden" role="alert">
+    <div class="danger-banner-content">
+      <span class="danger-icon">⚠️</span>
+      <span id="dangerBannerText">危險警報！偵測到物件接近至 20 cm 以內！</span>
+      <button id="btnMuteTemp" class="btn-banner">靜音</button>
+    </div>
+  </div>
+
+  <!-- 20 cm 彈出通知視窗 (Modal Popup) -->
+  <div id="dangerModal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span class="modal-icon">🚨</span>
+        <h2>緊急接近警報！</h2>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">LD300 雷達偵測到物件已進入危險距離（≤ <span id="modalDangerThresh">20</span> cm）！</p>
+        <div class="modal-metrics">
+          <div class="modal-metric">
+            <span class="label">最近距離</span>
+            <span id="modalDistance" class="value">-- cm</span>
+          </div>
+          <div class="modal-metric">
+            <span class="label">物件方位</span>
+            <span id="modalAngle" class="value">--°</span>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnCloseModal" class="btn btn-danger-outline">我知道了（關閉彈窗）</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="app-container">
+    <!-- 頂部導覽列 -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="status-dot" id="statusDot"></div>
+        <div>
+          <h1>LDROBOT D300 智慧接近偵測雷達</h1>
+          <p class="subtitle">Windows Web Serial 即時監控 · 50cm 黃色警戒 / 20cm 紅色警報</p>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <button id="btnConnect" class="btn btn-primary">🔌 連接 D300 (COM 埠)</button>
+        <button id="btnDisconnect" class="btn btn-secondary hidden">⏏️ 中斷連接</button>
+        <button id="btnSimToggle" class="btn btn-outline">🧪 啟動模擬測試</button>
+        <button id="btnNotifPerm" class="btn btn-outline">🔔 開啟桌面通知</button>
+        <button id="btnSoundToggle" class="btn btn-outline">🔔 音效：開</button>
+        <button id="btnAntiFalseToggle" class="btn btn-outline active">🛡️ 防誤報：開</button>
+      </div>
+    </header>
+
+    <!-- 瀏覽器相容性提示 -->
+    <div id="serialWarning" class="compat-warning hidden">
+      ⚠️ 您的瀏覽器不支援 Web Serial API，或未透過 <code>http://localhost</code> 開啟。請使用 <strong>Google Chrome</strong> 或 <strong>Microsoft Edge</strong>，並執行 <code>start_windows.bat</code> 開啟本網站。
+    </div>
+
+    <!-- 主內容區 -->
+    <main class="main-grid">
+      <!-- 左側欄：360° 雷達圖 + 3分區監控 + 歷史距離曲線圖 -->
+      <div class="left-column">
+        <section class="card radar-card">
+          <div class="card-header">
+            <h2>360° 即時雷達掃描圖</h2>
+            <div class="radar-legend">
+              <span class="legend-item"><i class="dot green"></i>安全</span>
+              <span class="legend-item"><i class="dot yellow"></i>≤50cm 警戒</span>
+              <span class="legend-item"><i class="dot red"></i>≤20cm 危險</span>
+              <span class="legend-item"><i class="dot gray"></i>背景/區外</span>
+            </div>
+          </div>
+
+          <div class="canvas-wrapper">
+            <canvas id="radarCanvas" width="600" height="600"></canvas>
+            <div id="simHint" class="sim-hint hidden">
+              💡 模擬模式中：可直接拖曳滑鼠移動虛擬物件，或使用下方滑桿測試距離
+            </div>
+          </div>
+
+          <!-- 模擬模式控制列 -->
+          <div id="simControls" class="sim-controls hidden">
+            <div class="sim-slider-group">
+              <label for="simDistSlider">虛擬物件距離：<strong id="simDistLabel">75 cm</strong></label>
+              <input type="range" id="simDistSlider" min="5" max="150" value="75" step="1" />
+            </div>
+          <div class="sim-quick-btns">
+            <button type="button" class="btn btn-sm btn-safe-quick" data-dist="80">80 cm (安全)</button>
+            <button type="button" class="btn btn-sm btn-warn-quick" data-dist="38">38 cm (黃色警戒)</button>
+            <button type="button" class="btn btn-sm btn-danger-quick" data-dist="14">14 cm (紅色警報)</button>
+          </div>
+          </div>
+        </section>
+
+        <!-- 多區域顯示：左前 / 正前 / 右前 -->
+        <section class="card zones-card">
+          <div class="card-header">
+            <h3>🧭 前方三區域即時監控</h3>
+            <span class="zone-sub">左前 (270°~330°) · 正前 (330°~30°) · 右前 (30°~90°)</span>
+          </div>
+          <div class="zones-grid">
+            <div class="zone-box zone-safe" id="zoneLeft">
+              <span class="zone-title">↖️ 左前區</span>
+              <span class="zone-val" id="zoneLeftVal">-- cm</span>
+              <span class="zone-angle" id="zoneLeftAng">--°</span>
+            </div>
+            <div class="zone-box zone-safe" id="zoneFront">
+              <span class="zone-title">⬆️ 正前區</span>
+              <span class="zone-val" id="zoneFrontVal">-- cm</span>
+              <span class="zone-angle" id="zoneFrontAng">--°</span>
+            </div>
+            <div class="zone-box zone-safe" id="zoneRight">
+              <span class="zone-title">↗️ 右前區</span>
+              <span class="zone-val" id="zoneRightVal">-- cm</span>
+              <span class="zone-angle" id="zoneRightAng">--°</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 即時距離變化曲線圖 + 接近速度 -->
+        <section class="card chart-card">
+          <div class="card-header">
+            <h3>📈 即時距離趨勢圖（最近 30 秒）</h3>
+            <div class="speed-pill" id="approachSpeedBadge">接近速度：0.0 cm/s</div>
+          </div>
+          <canvas id="trendCanvas" width="700" height="190"></canvas>
+        </section>
+      </div>
+
+      <!-- 右側欄：狀態儀表板 + 參數設定 + 背景學習 + Webhook + 紀錄 -->
+      <aside class="side-panel">
+        <!-- 狀態卡片 -->
+        <section class="card status-card" id="statusCard">
+          <div class="status-badge" id="statusBadge">等待連線</div>
+          <div class="big-distance">
+            <span id="minDistanceVal">--</span>
+            <span class="unit">cm</span>
+          </div>
+          <div class="status-meta">
+            <div>
+              <span class="meta-label">最近物件角度</span>
+              <span class="meta-value" id="minAngleVal">--°</span>
+            </div>
+            <div>
+              <span class="meta-label">雷達轉速</span>
+              <span class="meta-value" id="lidarSpeedVal">-- Hz</span>
+            </div>
+            <div>
+              <span class="meta-label">有效點數</span>
+              <span class="meta-value" id="pointCountVal">0</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 偵測參數與角度設定 -->
+        <section class="card settings-card">
+          <div class="card-header">
+            <h3>⚙️ 偵測與防誤報設定</h3>
+            <button id="btnResetSettings" class="btn-text" title="恢復預設值並清除記憶">↺ 重設預設</button>
+          </div>
+          <div class="setting-row">
+            <label for="warnThreshold">黃色警戒距離 (cm)</label>
+            <input type="number" id="warnThreshold" value="50" min="10" max="500" />
+          </div>
+          <div class="setting-row">
+            <label for="dangerThreshold">紅色危險距離 (cm)</label>
+            <input type="number" id="dangerThreshold" value="20" min="5" max="300" />
+          </div>
+          <div class="setting-row">
+            <label for="maxRangeDisplay">雷達顯示半徑 (cm)</label>
+            <select id="maxRangeDisplay">
+              <option value="100">100 cm (1 m)</option>
+              <option value="150" selected>150 cm (1.5 m)</option>
+              <option value="300">300 cm (3 m)</option>
+              <option value="600">600 cm (6 m)</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <label for="soundType">🎵 警報提示音效</label>
+            <div class="inline-control">
+              <select id="soundType">
+                <option value="doorbell" selected>溫和叮咚 (門鈴)</option>
+                <option value="soft">極簡輕提示</option>
+                <option value="beep">急促蜂鳴警報</option>
+              </select>
+              <button type="button" id="btnTestSound" class="btn btn-xs btn-outline">試聽</button>
+            </div>
+          </div>
+
+          <!-- 摺疊區 1：防誤報過濾 -->
+          <details class="settings-group">
+            <summary class="settings-summary">🛡️ 防誤報過濾細節（點數 / 延遲 / 置信度）</summary>
+            <div class="settings-group-body">
+              <div class="setting-row">
+                <label for="antiFalseEnable">啟用防誤報過濾</label>
+                <input type="checkbox" id="antiFalseEnable" class="checkbox-input" checked />
+              </div>
+              <div id="antiFalseBox" class="angle-settings-box">
+                <div class="setting-row">
+                  <label for="minValidDist">忽略過近雜訊 (&lt; cm)</label>
+                  <input type="number" id="minValidDist" value="3" min="0" max="20" />
+                </div>
+                <div class="setting-row">
+                  <label for="minConfidence">最低置信度 (0-255)</label>
+                  <input type="number" id="minConfidence" value="50" min="0" max="255" />
+                </div>
+                <div class="setting-row">
+                  <label for="minClusterPoints">最少連續點數</label>
+                  <input type="number" id="minClusterPoints" value="3" min="1" max="20" />
+                </div>
+                <div class="setting-row">
+                  <label for="minHoldMs">持續觸發延遲 (ms)</label>
+                  <input type="number" id="minHoldMs" value="200" min="0" max="3000" step="50" />
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- 摺疊區 2：角度範圍 -->
+          <details class="settings-group">
+            <summary class="settings-summary">🎯 限定偵測角度範圍</summary>
+            <div class="settings-group-body">
+              <div class="setting-row">
+                <label for="angleEnable">啟用角度限制</label>
+                <input type="checkbox" id="angleEnable" class="checkbox-input" />
+              </div>
+              <div id="angleSettingsBox" class="angle-settings-box disabled-box">
+                <div class="setting-row">
+                  <label for="angleStart">起始角度 (0°~359°)</label>
+                  <input type="number" id="angleStart" value="300" min="0" max="359" />
+                </div>
+                <div class="setting-row">
+                  <label for="angleEnd">結束角度 (0°~360°)</label>
+                  <input type="number" id="angleEnd" value="60" min="0" max="360" />
+                </div>
+                <p class="setting-hint">支援跨 0° 範圍，例如 300° → 60° 代表正前方 ±60°</p>
+                <div class="angle-presets">
+                  <button type="button" class="btn btn-xs btn-outline" data-start="0" data-end="360" data-full="true">360° 全向</button>
+                  <button type="button" class="btn btn-xs btn-outline" data-start="300" data-end="60">前方 ±60°</button>
+                  <button type="button" class="btn btn-xs btn-outline" data-start="270" data-end="90">前方 ±90°</button>
+                  <button type="button" class="btn btn-xs btn-outline" data-start="120" data-end="240">後方 120°</button>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- 摺疊區 3：背景學習 -->
+          <details class="settings-group">
+            <summary class="settings-summary">🧱 靜態背景學習（扣除固定牆壁）</summary>
+            <div class="settings-group-body">
+              <div class="setting-row">
+                <label for="bgSubtractEnable">啟用靜態背景扣除</label>
+                <input type="checkbox" id="bgSubtractEnable" class="checkbox-input" />
+              </div>
+              <div class="bg-controls">
+                <div class="setting-row">
+                  <label for="bgMarginCm">背景容許誤差 (cm)</label>
+                  <input type="number" id="bgMarginCm" value="8" min="2" max="50" />
+                </div>
+                <div class="bg-btn-row">
+                  <button type="button" id="btnLearnBg" class="btn btn-sm btn-outline">📸 學習背景 (1.5秒)</button>
+                  <button type="button" id="btnClearBg" class="btn btn-sm btn-outline">🗑️ 清除</button>
+                </div>
+                <p id="bgStatusText" class="setting-hint">尚未學習背景（點擊按鈕可記住目前牆壁與固定物體）</p>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <!-- 遠端推播通知 (Discord / Telegram / Webhook) -->
+        <section class="card webhook-card">
+          <details id="webhookDetails">
+            <summary class="webhook-summary">📡 遠端警報推播（Discord / Telegram / Webhook）</summary>
+            <div class="webhook-body">
+              <div class="setting-row">
+                <label for="webhookEnable">啟用 20cm 遠端推播</label>
+                <input type="checkbox" id="webhookEnable" class="checkbox-input" />
+              </div>
+              <div class="setting-row">
+                <label for="webhookType">推播平台</label>
+                <select id="webhookType">
+                  <option value="discord">Discord Webhook</option>
+                  <option value="telegram">Telegram Bot</option>
+                  <option value="generic">通用 JSON Webhook</option>
+                </select>
+              </div>
+              <div id="webhookUrlRow" class="webhook-field">
+                <label for="webhookUrl">Webhook URL</label>
+                <input type="url" id="webhookUrl" placeholder="https://discord.com/api/webhooks/..." />
+              </div>
+              <div id="telegramRows" class="hidden">
+                <div class="webhook-field">
+                  <label for="tgBotToken">Telegram Bot Token</label>
+                  <input type="text" id="tgBotToken" placeholder="123456:ABC-DEF..." />
+                </div>
+                <div class="webhook-field">
+                  <label for="tgChatId">Telegram Chat ID</label>
+                  <input type="text" id="tgChatId" placeholder="例如 987654321" />
+                </div>
+              </div>
+              <div class="bg-btn-row">
+                <button type="button" id="btnTestWebhook" class="btn btn-sm btn-outline">🚀 測試推播</button>
+              </div>
+              <p class="setting-hint">冷卻時間 10 秒，避免重複洗版。設定會自動記憶於本機瀏覽器。</p>
+            </div>
+          </details>
+        </section>
+
+        <!-- 警報紀錄 + 匯出 CSV / JSON -->
+        <section class="card log-card">
+          <div class="card-header">
+            <h3>📋 偵測事件紀錄</h3>
+            <div class="log-actions">
+              <button id="btnExportCsv" class="btn-text" title="下載 Excel 可開的 CSV">📥 CSV</button>
+              <button id="btnExportJson" class="btn-text" title="下載 JSON 紀錄">📥 JSON</button>
+              <button id="btnClearLog" class="btn-text">清除</button>
+            </div>
+          </div>
+          <ul id="eventLog" class="event-log">
+            <li class="log-info">系統就緒。設定已自動載入，請點擊「連接 D300」或「啟動模擬測試」。</li>
+          </ul>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script src="ld19_parser.js?v=7"></script>
+  <script src="app.js?v=7"></script>
+</body>
+</html>
