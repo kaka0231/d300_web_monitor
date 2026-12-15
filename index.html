@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LDROBOT D300 / LD19 智慧物件接近偵測雷達系統</title>
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="style.css?v=8" />
 </head>
 <body class="state-safe">
   <!-- 危險全頁紅色警報頂部橫幅 -->
@@ -199,6 +199,10 @@
               <button type="button" id="btnTestSound" class="btn btn-xs btn-outline">試聽</button>
             </div>
           </div>
+          <div class="setting-row">
+            <label for="popupAlertEnable">🚨 顯示緊急警報彈窗</label>
+            <input type="checkbox" id="popupAlertEnable" class="checkbox-input" />
+          </div>
 
           <!-- 摺疊區 1：防誤報過濾 -->
           <details class="settings-group">
@@ -337,7 +341,7 @@
     </main>
   </div>
 
-  <script src="ld19_parser.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="ld19_parser.js?v=8"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

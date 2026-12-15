@@ -31,6 +31,7 @@ const DEFAULT_SETTINGS = {
   bgMarginCm: 8,
   soundEnabled: true,
   soundType: "doorbell",
+  popupAlertEnable: false,
   webhookEnable: false,
   webhookType: "discord",
   webhookUrl: "",
@@ -81,6 +82,7 @@ const ui = {
   antiFalseBox: document.getElementById("antiFalseBox"),
   maxRangeDisplay: document.getElementById("maxRangeDisplay"),
   soundType: document.getElementById("soundType"),
+  popupAlertEnable: document.getElementById("popupAlertEnable"),
 
   angleEnable: document.getElementById("angleEnable"),
   angleSettingsBox: document.getElementById("angleSettingsBox"),
@@ -159,6 +161,7 @@ let lastBeepTime = 0;
 let lastNotifTime = 0;
 let lastWebhookTime = 0;
 let modalDismissedDuringDanger = false;
+let lastModalDismissTime = 0;
 
 const parser = new LD19Parser(handleScanFrame);
 
@@ -209,6 +212,7 @@ function loadSettings() {
 
   soundEnabled = Boolean(s.soundEnabled);
   ui.soundType.value = s.soundType || "doorbell";
+  ui.popupAlertEnable.checked = Boolean(s.popupAlertEnable);
 
   ui.webhookEnable.checked = Boolean(s.webhookEnable);
   ui.webhookType.value = s.webhookType;
@@ -234,6 +238,7 @@ function saveSettings() {
     bgMarginCm: Number(ui.bgMarginCm.value) || 8,
     soundEnabled,
     soundType: ui.soundType.value || "doorbell",
+    popupAlertEnable: ui.popupAlertEnable.checked,
     webhookEnable: ui.webhookEnable.checked,
     webhookType: ui.webhookType.value,
     webhookUrl: ui.webhookUrl.value.trim(),
@@ -315,6 +320,14 @@ function bindEvents() {
   ui.btnCloseModal.addEventListener("click", () => {
     ui.dangerModal.classList.add("hidden");
     modalDismissedDuringDanger = true;
+    lastModalDismissTime = Date.now();
+  });
+
+  ui.popupAlertEnable.addEventListener("change", () => {
+    if (!ui.popupAlertEnable.checked) {
+      ui.dangerModal.classList.add("hidden");
+    }
+    saveSettings();
   });
 
   ui.btnResetSettings.addEventListener("click", resetSettings);
@@ -882,8 +895,19 @@ function setSystemState(newState, minPt, warnCm = 50, dangerCm = 20) {
     ui.modalDangerThresh.textContent = String(dangerCm);
     ui.modalDistance.textContent = `${minPt.distanceCm.toFixed(1)} cm`;
     ui.modalAngle.textContent = `${minPt.angle.toFixed(1)}°`;
-    if (!modalDismissedDuringDanger) {
+    const isEditingField =
+      document.activeElement &&
+      ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName);
+    const inDismissCooldown = Date.now() - lastModalDismissTime < 15000;
+    if (
+      ui.popupAlertEnable.checked &&
+      !modalDismissedDuringDanger &&
+      !inDismissCooldown &&
+      !isEditingField
+    ) {
       ui.dangerModal.classList.remove("hidden");
+    } else if (!ui.popupAlertEnable.checked) {
+      ui.dangerModal.classList.add("hidden");
     }
 
     if (prevState !== "danger") {
