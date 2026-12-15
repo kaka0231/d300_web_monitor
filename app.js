@@ -31,6 +31,7 @@ const DEFAULT_SETTINGS = {
   bgMarginCm: 8,
   soundEnabled: true,
   soundType: "doorbell",
+  desktopNotifEnabled: false,
   popupAlertEnable: false,
   webhookEnable: false,
   webhookType: "discord",
@@ -156,6 +157,7 @@ let bgLearnTimer = null;
 
 // 通知、音效、Webhook 防洗版控制
 let soundEnabled = true;
+let desktopNotifEnabled = false;
 let audioCtx = null;
 let lastBeepTime = 0;
 let lastNotifTime = 0;
@@ -211,6 +213,7 @@ function loadSettings() {
   ui.bgMarginCm.value = s.bgMarginCm;
 
   soundEnabled = Boolean(s.soundEnabled);
+  desktopNotifEnabled = Boolean(s.desktopNotifEnabled);
   ui.soundType.value = s.soundType || "doorbell";
   ui.popupAlertEnable.checked = Boolean(s.popupAlertEnable);
 
@@ -238,6 +241,7 @@ function saveSettings() {
     bgMarginCm: Number(ui.bgMarginCm.value) || 8,
     soundEnabled,
     soundType: ui.soundType.value || "doorbell",
+    desktopNotifEnabled,
     popupAlertEnable: ui.popupAlertEnable.checked,
     webhookEnable: ui.webhookEnable.checked,
     webhookType: ui.webhookType.value,
@@ -257,6 +261,7 @@ function resetSettings() {
     localStorage.removeItem(STORAGE_KEY);
   } catch (_) {}
   loadSettings();
+  updateNotifButtonLabel();
   updateSoundButton();
   updateAntiFalseUI();
   updateWebhookFieldVisibility();
@@ -1063,43 +1068,79 @@ async function requestNotificationPermission() {
     addLog("此瀏覽器不支援桌面通知功能。", "warn");
     return;
   }
+
+  // 若目前已開啟，點擊即可關閉
+  if (desktopNotifEnabled) {
+    desktopNotifEnabled = false;
+    saveSettings();
+    updateNotifButtonLabel();
+    addLog("已關閉 Windows 桌面彈出通知。", "info");
+    return;
+  }
+
+  // 若瀏覽器先前已授權，直接切換為開啟
+  if (Notification.permission === "granted") {
+    desktopNotifEnabled = true;
+    saveSettings();
+    updateNotifButtonLabel();
+    addLog("已開啟 Windows 桌面彈出通知！", "safe");
+    return;
+  }
+
+  // 若瀏覽器已明確封鎖，提示使用者至網址列設定解除
+  if (Notification.permission === "denied") {
+    desktopNotifEnabled = false;
+    saveSettings();
+    updateNotifButtonLabel();
+    addLog("瀏覽器已封鎖通知權限，請點擊網址列左側圖示將「通知」改為允許後再開啟。", "warn");
+    return;
+  }
+
+  // 尚未詢問過權限時才跳出授權請求
   const result = await Notification.requestPermission();
-  updateNotifButtonLabel();
   if (result === "granted") {
+    desktopNotifEnabled = true;
+    saveSettings();
+    updateNotifButtonLabel();
     addLog("已啟用 Windows 桌面彈出通知！", "safe");
     new Notification("LD300 雷達系統", {
-      body: "桌面通知已就緒，當物件小於 20 cm 時會立即彈出警報。"
+      body: "桌面通知已就緒，當物件進入危險距離時會立即彈出警報。"
     });
   } else {
-    addLog("未授予桌面通知權限（仍會顯示網頁內紅色彈窗警報）。", "warn");
+    desktopNotifEnabled = false;
+    saveSettings();
+    updateNotifButtonLabel();
+    addLog("未授予桌面通知權限，桌面通知保持關閉。", "warn");
   }
 }
 
 function updateNotifButtonLabel() {
   if (!("Notification" in window)) {
     ui.btnNotifPerm.textContent = "🔔 通知不支援";
+    ui.btnNotifPerm.classList.remove("active");
     return;
   }
-  if (Notification.permission === "granted") {
+  if (desktopNotifEnabled && Notification.permission === "granted") {
     ui.btnNotifPerm.textContent = "🔔 桌面通知：開";
     ui.btnNotifPerm.classList.add("active");
   } else {
-    ui.btnNotifPerm.textContent = "🔔 開啟桌面通知";
+    ui.btnNotifPerm.textContent = "🔕 桌面通知：關";
     ui.btnNotifPerm.classList.remove("active");
   }
 }
 
 function triggerDesktopNotification(minPt) {
+  if (!desktopNotifEnabled) return;
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+
   const now = Date.now();
   if (now - lastNotifTime < 4000) return;
   lastNotifTime = now;
 
-  if ("Notification" in window && Notification.permission === "granted") {
-    new Notification("🚨 LD300 危險接近警報！", {
-      body: `偵測到物件距離僅 ${minPt.distanceCm.toFixed(1)} cm（方位 ${minPt.angle.toFixed(0)}°）！`,
-      requireInteraction: true
-    });
-  }
+  new Notification("🚨 LD300 危險接近警報！", {
+    body: `偵測到物件距離僅 ${minPt.distanceCm.toFixed(1)} cm（方位 ${minPt.angle.toFixed(0)}°）！`,
+    requireInteraction: true
+  });
 }
 
 function updateSoundButton() {
